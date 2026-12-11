@@ -421,7 +421,7 @@ body {
 .foot {
   grid-column: 2 / span 2;
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
+  grid-template-columns: 1.1fr 0.9fr 0.9fr 1.1fr;
   gap: 0;
   border-top: 1px solid #cfc8bc;
   background: #ebe6dc;
@@ -510,3 +510,34 @@ body {
   .foot { grid-column: 1; grid-template-columns: 1fr; }
   .foot section + section { border-left: none; border-top: 1px solid #cfc8bc; }
 }
+
+/* —— 超限红态横幅 / 凭证档案 / 核验链 —— */
+.red-banner {
+  margin: 0.4rem 0 0.7rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #d98b8b;
+  background: #fbeaea;
+  color: #8d2f2f;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  align-items: baseline;
+  font-size: 0.8rem;
+}
+.red-banner strong { letter-spacing: 0.04em; }
+.red-banner em { color: #a87171; font-style: normal; }
+
+.evidence { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.74rem; }
+.evidence .ev { padding: 0.15rem 0.35rem; border-left: 3px solid var(--line); margin-top: 0.2rem; }
+.evidence .ev.red { border-left-color: var(--bad); color: #8d2f2f; }
+.evidence .ev.green { border-left-color: var(--ok); color: #24684a; }
+
+.chain-panel h3 { margin-top: 0; }
+.chain-side { margin-bottom: 0.5rem; }
+.chain-head { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; margin-bottom: 0.25rem; }
+.chain-panel ol { margin: 0; padding-left: 1rem; font-size: 0.74rem; line-height: 1.5; }
+.chain-panel li { display: flex; justify-content: space-between; gap: 0.5rem; }
+.chain-panel li em { color: var(--mute); font-style: normal; }
+.chain-panel li.ok em { color: var(--ok); }
+.chain-panel li.bad em { color: var(--bad); }
+.chain-panel li.idle em { color: var(--mute); }

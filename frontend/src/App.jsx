@@ -40,6 +40,16 @@ function Meter({ title, value, ok, ratio }) {
   );
 }
 
+function TimeMeter({ title, gate, run }) {
+  // 耗时灯：值与裁决都取自同一轮的台架实测毫秒。
+  const ok = gate ? gate.通过 : null;
+  const ms = gate?.实际毫秒 ?? run?.耗时毫秒;
+  const limit = gate?.上限毫秒 ?? run?.耗时上限毫秒;
+  const value = ms != null && limit != null ? `${Number(ms).toFixed(1)} / ${Number(limit).toFixed(0)} ms` : null;
+  const ratio = ms != null && limit ? Math.min(1, Number(ms) / Number(limit)) : 0;
+  return <Meter title={title} value={value} ok={ok} ratio={ok ? Math.max(0.5, ratio) : ratio} />;
+}
+
 function wavePath(samples) {
   if (!samples?.length) return "";
   let max = 1e-9;
@@ -56,20 +66,54 @@ function wavePath(samples) {
     .join(" ");
 }
 
+function ChainPanel({ chains }) {
+  if (!chains) return null;
+  const sides = [
+    ["求解侧", chains.求解侧],
+    ["安检侧", chains.安检侧],
+  ];
+  return (
+    <div className="chain-panel">
+      <h3>核验链</h3>
+      {sides.map(([name, side]) => (
+        <div key={name} className="chain-side">
+          <div className="chain-head">
+            <strong>{name}</strong>
+            <Lamp ok={side?.一致} label="同轮一致" />
+          </div>
+          <ol>
+            {(side?.步骤 || []).map((st) => (
+              <li key={st.环节} className={st.通过 == null ? "idle" : st.通过 ? "ok" : "bad"}>
+                <span>{st.环节}</span>
+                <em>
+                  {st.耗时毫秒 != null ? `${Number(st.耗时毫秒).toFixed(1)}ms` : "未跑"} · {st.裁决}
+                </em>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const [status, setStatus] = useState(null);
   const [catalog, setCatalog] = useState({ 工况: [], 演练: [] });
   const [caseId, setCaseId] = useState("sine_safe");
   const [drillId, setDrillId] = useState("drill_stable");
-  const [last, setLast] = useState(null);
-  const [gates, setGates] = useState(null);
+  const [round, setRound] = useState(null);
+  const [redRound, setRedRound] = useState(null);
   const [exportText, setExportText] = useState("");
+  const [evidence, setEvidence] = useState({ 红态: [], 绿态: [] });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [drillResult, setDrillResult] = useState(null);
 
-  const solve = last?.最近求解;
-  const asan = last?.最近安检;
+  const solve = round?.求解;
+  const asan = round?.安检;
+  const gates = round?.门闩 || {};
+  const chains = round?.核验链;
+  const stats = round?.班次;
   const samples = solve?.位移抽样 || [];
   const path = useMemo(() => wavePath(samples), [samples]);
 
@@ -80,22 +124,35 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     setErr("");
-    const [st, cat, lt, ex] = await Promise.all([
+    const [st, cat, lt, ex, ev] = await Promise.all([
       api("/api/status"),
       api("/api/catalog"),
       api("/api/last"),
       api("/api/export"),
+      api("/api/evidence"),
     ]);
     setStatus(st);
     setCatalog(cat);
-    setLast(lt);
-    setGates(lt.门闩);
+    if (lt.轮次) setRound(lt.轮次);
+    setRedRound(lt.最近红态 || lt.轮次?.最近红态 || null);
     setExportText(ex.文本 || "");
+    setEvidence(ev || { 红态: [], 绿态: [] });
   }, []);
 
   useEffect(() => {
     refresh().catch((e) => setErr(String(e.message || e)));
   }, [refresh]);
+
+  const applyRound = async (r) => {
+    setRound(r);
+    if (r?.最近红态) setRedRound(r.最近红态);
+    const ex = await api("/api/export");
+    setExportText(ex.文本 || "");
+    const ev = await api("/api/evidence");
+    setEvidence(ev || { 红态: [], 绿态: [] });
+    const st = await api("/api/status");
+    setStatus(st);
+  };
 
   const runSolve = async () => {
     setBusy(true);
@@ -105,8 +162,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ 编号: caseId }),
       });
-      setGates(r.门闩);
-      await refresh();
+      await applyRound(r);
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
@@ -122,8 +178,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ 编号: caseId }),
       });
-      setGates(r.门闩);
-      await refresh();
+      await applyRound(r);
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
@@ -139,9 +194,7 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ 编号: drillId }),
       });
-      setDrillResult(r);
-      setGates(r.门闩);
-      await refresh();
+      await applyRound(r);
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
@@ -149,7 +202,6 @@ export default function App() {
     }
   };
 
-  const g = gates || {};
   const cflRatio = solve?.稳定比 != null ? Math.min(1, Number(solve.稳定比) / 1.2) : 0;
   const driftRatio =
     solve?.能量漂移 != null ? Math.min(1, 1 - Math.min(1, Number(solve.能量漂移) * 8)) : 0;
@@ -197,8 +249,7 @@ export default function App() {
         </div>
 
         <div className="rail-meta">
-          求解 {status?.求解次数 ?? 0} · 安检 {status?.安检次数 ?? 0} · 演练{" "}
-          {status?.演练次数 ?? 0}
+          求解 {stats?.求解次数 ?? 0} · 安检 {stats?.安检次数 ?? 0} · 演练 {stats?.演练次数 ?? 0}
           <br />
           普通二进制 {status?.普通二进制就绪 ? "就绪" : "缺"} · 净化二进制{" "}
           {status?.净化二进制就绪 ? "就绪" : "缺"}
@@ -227,6 +278,18 @@ export default function App() {
         </div>
 
         {err ? <div className="err">{err}</div> : null}
+
+        {redRound ? (
+          <div className="red-banner">
+            <strong>超限红态未消</strong>
+            <span>
+              轮次 {redRound.轮次} · {redRound.工况标题} · {redRound.种类} ·{" "}
+              实测 {Number(redRound.求解耗时毫秒 ?? 0).toFixed(1)} ms / 上限{" "}
+              {Number(redRound.求解上限毫秒 ?? 0).toFixed(0)} ms
+            </span>
+            <em>{redRound.生成时刻}</em>
+          </div>
+        ) : null}
 
         <div className="string-stage">
           <div className="cap">
@@ -281,17 +344,12 @@ export default function App() {
           ok={asan ? !!asan.安检净 : null}
           ratio={asan ? (asan.安检净 ? 1 : 0.25) : 0}
         />
-        <Meter
-          title="求解耗时"
-          value={
-            solve?.耗时毫秒 != null
-              ? `${Number(solve.耗时毫秒).toFixed(1)} ms`
-              : null
-          }
-          ok={g.求解耗时 ? !!g.求解耗时.通过 : solve ? !!solve.耗时通过 : null}
-          ratio={solve ? 0.7 : 0}
-        />
-        <div className="note" style={{ background: "transparent", color: "#93a0b8", borderColor: "#3a7a5c" }}>
+        <TimeMeter title="求解耗时" gate={gates.求解耗时} run={solve} />
+        <TimeMeter title="安检耗时" gate={gates.安检耗时} run={asan} />
+        <div
+          className="note"
+          style={{ background: "transparent", color: "#93a0b8", borderColor: "#3a7a5c" }}
+        >
           {asan?.安检说明 || "安检未跑。闸列与弦床同轮对照。"}
         </div>
       </aside>
@@ -316,13 +374,13 @@ export default function App() {
           <p className="note" style={{ margin: 0 }}>
             {(catalog.演练 || []).find((d) => d.编号 === drillId)?.说明 || ""}
           </p>
-          {drillResult ? (
+          {round?.演练 ? (
             <>
               <p className="note" style={{ marginTop: "0.5rem" }}>
-                「{drillResult.演练?.标题}」{drillResult.演练通过 ? "通过" : "未过"}
+                「{round.演练?.标题}」{round.演练通过 ? "通过" : "未过"}
               </p>
               <ul className="checks">
-                {(drillResult.核对 || []).map((k) => (
+                {(round.核对 || []).map((k) => (
                   <li key={k.项} className={k.通过 ? "ok" : "bad"}>
                     {k.项}:{k.通过 ? "过" : "红"}
                   </li>
@@ -335,6 +393,28 @@ export default function App() {
           <h3>弦况摘要</h3>
           <pre>{exportText || "摘要空。求解或写出后显示纯文本行。"}</pre>
         </section>
+        <section>
+          <h3>凭证档案</h3>
+          <div className="evidence">
+            <div>
+              <strong>红态 {evidence.红态?.length ?? 0}</strong>
+              {evidence.红态?.slice(0, 3).map((e) => (
+                <div key={e.文件} className="ev red">
+                  r{e.轮次} · {e.工况标题} · {e.生成时刻}
+                </div>
+              ))}
+            </div>
+            <div>
+              <strong>绿态 {evidence.绿态?.length ?? 0}</strong>
+              {evidence.绿态?.slice(0, 3).map((e) => (
+                <div key={e.文件} className="ev green">
+                  r{e.轮次} · {e.工况标题} · {e.生成时刻}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+        <ChainPanel chains={chains} />
       </footer>
     </div>
   );

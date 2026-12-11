@@ -27,6 +27,7 @@ static void print_kv(const wavecage::RunReport& r, const wavecage::CaseSpec& c) 
   std::cout << "二范对照误差=" << r.l2_err << "\n";
   std::cout << "对照通过=" << (r.gate_error.ok ? "是" : "否") << "\n";
   std::cout << "耗时毫秒=" << r.elapsed_ms << "\n";
+  std::cout << "内核耗时毫秒=" << r.elapsed_ms << "\n";
   std::cout << "耗时通过=" << (r.gate_time.ok ? "是" : "否") << "\n";
   std::cout << "净化编译=" << (r.asan_build ? "是" : "否") << "\n";
   std::cout << "越界写=" << (r.oob_triggered ? "是" : "否") << "\n";
